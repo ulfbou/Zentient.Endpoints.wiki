@@ -1,90 +1,137 @@
-# 🧭 Zentient.Endpoints Wiki
+# 📘 Welcome to Zentient.Endpoints
 
-> **Unifying Results Across Transport Layers**
+> 🎯 This landing page introduces Zentient.Endpoints, its core value, and provides a navigable roadmap to all documentation, including quick starts, conceptual guides, and API references.
 
----
+-----
 
-## 🏁 Overview
+## 🔍 Overview
 
-**Zentient.Endpoints** is a transport-agnostic boundary abstraction layer built on top of [Zentient.Results](https://github.com/ulfbou/Zentient.Results). It standardizes how operation outcomes are propagated and mapped at the edge of your application—across HTTP, gRPC, messaging, and other protocols.
+**Zentient.Endpoints** is the crucial bridging library that seamlessly integrates the robust, functional `Zentient.Results` pattern with various communication protocols and application layers in your .NET applications. It's meticulously designed to simplify how you handle operation outcomes, ensuring consistency, clarity, and maintainability across your system, whether you're building HTTP APIs, gRPC services, or message-driven architectures.
 
-The goal is to **decouple business results from transport semantics** without sacrificing observability, extensibility, or protocol fidelity.
+This library acts as the "last mile" for your business logic results, transforming them into transport-specific responses (e.g., HTTP status codes, headers, gRPC statuses, problem details) without polluting your core domain logic with transport concerns.
 
----
+-----
 
-## 📦 Repository Packages
+## ⚙️ How It Works
 
-| Package                       | Description                                                                                                                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`Zentient.Endpoints`**      | Core abstractions and endpoint outcome types (e.g., `IEndpointOutcome`, `TransportMetadata`, `Unit`).                                                                        |
-| **`Zentient.Endpoints.Http`** | ASP.NET Core integration layer with automatic result-to-`IActionResult` mapping, metadata application, and HTTP observability. *(Pluggable via minimal APIs or controllers)* |
+At its core, Zentient.Endpoints provides:
 
----
+  * **Unified Outcome Representation:** It introduces `IEndpointOutcome` and `IEndpointOutcome<TValue>` types that wrap your `Zentient.Results.IResult` instances, adding `TransportMetadata`—a flexible container for transport-specific details. This ensures a consistent object flows through your application's endpoint layer.
+  * **Transport-Agnostic Metadata:** `TransportMetadata` allows you to attach any necessary information (like HTTP status codes, custom headers, or gRPC trailers) to your outcome, abstracting away the specifics of the underlying protocol from your business logic.
+  * **Seamless Mapping:** It offers powerful extension methods (like `ToHttpResultAsync()`) that translate these `IEndpointOutcome` instances into framework-specific responses (e.g., ASP.NET Core `IResult` or `IActionResult`), handling success, failure, and error serialization automatically.
 
-## 🧱 Core Concepts
+This design empowers developers to:
 
-* **Endpoint Outcomes (`IEndpointOutcome`)**
-  Wraps `IResult` or `IResult<T>` along with metadata for protocol adapters.
+  * **Decouple Business Logic from Transport:** Your core application logic can simply return `IResult` (or `IResult<T>`), focusing solely on domain concerns.
+  * **Enforce Consistency:** Every endpoint operation returns a predictable outcome type, making it easier to reason about, test, and maintain.
+  * **Automate Response Generation:** Reduce boilerplate code by letting `Zentient.Endpoints` handle the complexities of HTTP status codes, error serialization (e.g., ProblemDetails), and header manipulation based on your `IEndpointOutcome`.
 
-* **Transport Metadata**
-  Enriches endpoint results with protocol hints (HTTP status codes, gRPC codes, error tags, etc.).
+-----
 
-* **Protocol Adapters**
-  Layer-specific adapters (e.g., HTTP) convert `IEndpointOutcome` into framework-native responses.
+## 🚀 Usage Example
 
-* **Fluent Composition**
-  Endpoint outcomes are designed to be piped and chained, enabling filters and middleware to inspect and override transport behaviors as needed.
+While detailed usage is found in the [Quick Start: ASP.NET Core Integration](./get-started/quickstart-aspnetcore.md), here's a conceptual glimpse of how `Zentient.Endpoints` streamlines an operation:
 
----
+**Before Zentient.Endpoints (Typical approach with exceptions):**
 
-## 📚 Documentation Index
+```csharp
+public async Task<IResult> CreateUser(CreateUserRequest request)
+{
+    try
+    {
+        var user = await _userService.CreateUserAsync(request.Username, request.Email);
+        return Results.CreatedAtRoute("GetUserById", new { id = user.Id }, user);
+    }
+    catch (ValidationException ex)
+    {
+        return Results.ValidationProblem(ex.Errors.ToDictionary(...));
+    }
+    catch (UnauthorizedAccessException)
+    {
+        return Results.Unauthorized();
+    }
+    catch (Exception ex)
+    {
+        // Log ex
+        return Results.Problem("An unexpected error occurred.", statusCode: 500);
+    }
+}
+```
 
-### 🔧 Core Library – `Zentient.Endpoints`
+**After Zentient.Endpoints (Structured, explicit outcomes):**
 
-| 📄 Page                                                                     | 📌 Summary                                                                      |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [✅ IEndpointOutcome](./API-Reference--IEndpointOutcome)                     | Base interface for polymorphic endpoint results.                                |
-| [✅ IEndpointOutcome\<T>](./API-Reference--IEndpointOutcome-T)               | Generic version for successful value-carrying results.                          |
-| [✅ EndpointOutcome / EndpointOutcome\<T>](./API-Reference--EndpointOutcome) | Concrete sealed implementations used internally or exposed via factory methods. |
-| [✅ TransportMetadata](./API-Reference--TransportMetadata)                   | Metadata container for HTTP/gRPC hints, error codes, and adapter tags.          |
-| [✅ Unit](./API-Reference--Unit)                                             | A value type representing a void/empty result. Useful in generic contexts.      |
-| [✅ UnitJsonConverter](./API-Reference--UnitJsonConverter)                   | A JSON converter for serializing `Unit` in APIs or messages.                    |
+```csharp
+public async Task<IResult> CreateUser(CreateUserRequest request)
+{
+    // Business logic returns Zentient.Results.IResult<User>
+    var createUserResult = await _userService.CreateUserAsync(request.Username, request.Email);
 
----
+    // EndpointOutcome<User> wraps the result and provides transport-level context.
+    var endpointOutcome = EndpointOutcome<User>.From(createUserResult)
+        .WithCreatedAtRoute("GetUserById", new { id = createUserResult.Value?.Id }); // Add HTTP-specific metadata
 
-### 🌐 HTTP Integration – `Zentient.Endpoints.Http`
+    // Maps the EndpointOutcome to an ASP.NET Core IResult
+    return await endpointOutcome.ToHttpResultAsync();
+}
+```
 
-| 📄 Page                                                           | 📌 Summary                                                                                  |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [🔌 Minimal API Integration](./Http--Minimal-API-Integration)     | Register `IEndpointOutcome` handling for ASP.NET Core Minimal APIs.                         |
-| [🔌 Controller Integration](./Http--Controller-Integration)       | Use `IEndpointOutcome` in MVC controllers with `ProducesResponseType` support.              |
-| [⚙️ IHttpEndpointMapper](./Http--IHttpEndpointMapper)             | Interface for converting endpoint outcomes into `IActionResult`.                            |
-| [⚙️ DefaultHttpEndpointMapper](./Http--DefaultHttpEndpointMapper) | Default implementation with status mapping logic, error transformation, and fallback rules. |
+The "After" example shows a cleaner, more readable endpoint that focuses on orchestrating the business operation and then declaratively specifying how the `EndpointOutcome` should translate to an HTTP response, leveraging built-in conventions for errors and status codes.
 
----
+-----
 
-## 📈 Roadmap
+## 🗂️ Documentation Structure
 
-Zentient.Endpoints is versioned independently from Zentient.Results and follows its own semantic-release pipeline.
+Use this roadmap to explore and organize Zentient.Endpoints documentation:
 
-| Version  | Milestone                                                   |
-| -------- | ----------------------------------------------------------- |
-| `0.1.0`  | Initial core API surface with HTTP integration.             |
-| `0.2.0`  | gRPC transport adapter and result mappers.                  |
-| `0.3.0`  | Kafka/Azure Service Bus messaging outcome support.          |
-| `0.4.0+` | Advanced observability integration and correlation tracing. |
+```plaintext
+docs/
+├── index.md
+├── get-started/
+│   ├── quickstart-aspnetcore.md
+│   ├── installation.md
+│   └── configuration-setup.md
+├── core-concepts/
+│   ├── endpoint-outcome.md
+│   ├── transport-metadata.md
+│   ├── unit-type.md
+│   └── error-handling-problemdetails.md
+├── integration-guides/
+│   ├── aspnetcore-integration.md
+│   ├── grpc-integration.md
+│   └── other-transports.md
+├── api-reference/
+│   ├── endpoints/
+│   │   ├── endpoint-outcome.md
+│   │   ├── endpoint-outcome-t.md
+│   │   ├── iendpoint-outcome.md
+│   │   ├── iendpoint-outcome-t.md
+│   │   ├── transport-metadata.md
+│   │   └── unit.md
+│   ├── builders/
+│   │   ├── endpoint-outcome-builder.md
+│   │   ├── endpoint-outcome-builder-t.md
+│   │   └── transport-metadata-builder.md
+│   ├── serialization/
+│   │   └── unit-json-converter.md
+│   └── constants/
+│       └── metadata-keys.md
+├── advanced/
+│   ├── custom-result-mappers.md
+│   ├── global-endpoint-handling.md
+│   └── performance-considerations.md
+└── contributing/
+    ├── contribution-guide.md
+    ├── architecture-overview.md
+    └── troubleshooting-faq.md
+```
 
----
+-----
 
-## 🤝 Contributing
+## 📚 See Also
 
-We welcome PRs, adapters for new protocols, feedback on metadata extensibility, and suggestions to improve DX (developer experience). Please see the [Contributing Guide](https://github.com/ulfbou/Zentient.Endpoints/blob/main/CONTRIBUTING.md).
+  * 🔗 [Zentient.Results GitHub Repository](https://github.com/ulfbou/Zentient.Results) - The foundational library for functional results.
+  * 🔗 [ASP.NET Core Documentation](https://learn.microsoft.com/en-us/aspnet/core/) - Microsoft's official documentation for ASP.NET Core.
+  * 🔗 [RFC 7807: Problem Details for HTTP APIs](https://datatracker.ietf.org/doc/html/rfc9457) - Standard for error reporting in HTTP APIs.
+  * 🛠️ [Zentient.Endpoints GitHub Repository](https://github.com/ulfbou/Zentient.Endpoints) - The source code for this library.
 
----
-
-## 🛠 Related Projects
-
-| Project                                                        | Description                                                                                              |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| [Zentient.Results](https://github.com/ulfbou/Zentient.Results) | Functional-style result abstraction used as the foundation for Zentient.Endpoints.                       |
-| Zentient.Results.AspNetCore                                    | Companion package for exposing results as `IActionResult`. (Being folded into `Zentient.Endpoints.Http`) |
+-----
